@@ -159,6 +159,12 @@ export function chordMidi(rootMidi: number, quality: ChordQuality, inversion = 0
 
 export const INVERSION_NAMES = ['Root position', '1st inversion', '2nd inversion', '3rd inversion'];
 
+/** Figured-bass shorthand for each inversion, by chord size. */
+export const FIGURED_BASS: Record<number, string[]> = {
+  3: ['5/3', '6', '6/4'],
+  4: ['7', '6/5', '4/3', '4/2'],
+};
+
 // ---------- MIDI helpers ----------
 
 export function midiToOctave(midi: number): number {
@@ -173,3 +179,18 @@ export function spelledWithOctave(note: Note, midi: number): string {
 }
 
 export const isBlackKey = (midi: number) => [1, 3, 6, 8, 10].includes(mod(midi, 12));
+
+// ---------- Staff positions ----------
+
+/** Diatonic staff step: C4 = 28, D4 = 29, … B3 = 27. */
+export function staffStep(note: Note, midi: number): number {
+  return midiToOctave(midi - note.acc) * 7 + LETTERS.indexOf(note.letter);
+}
+
+export function stepToNote(step: number, acc: number): Note {
+  return { letter: LETTERS[mod(step, 7)], acc };
+}
+
+export function stepToMidi(step: number, acc: number): number {
+  return 12 * (Math.floor(step / 7) + 1) + LETTER_PC[mod(step, 7)] + acc;
+}

@@ -127,6 +127,9 @@ const chordItem = (q: ChordQuality, blurbs: Record<string, string>, label: strin
   blurb: blurbs[q.id],
 });
 
+/** Chords whose inversions all sound the same (stacked equal intervals). */
+export const SYMMETRIC = new Set(['aug', 'dim7']);
+
 export const QUALITY_BY_ID = new Map<string, ChordQuality>([...TRIADS, ...SEVENTHS].map((q) => [q.id, q]));
 
 export const TOPICS: Record<TopicId, Topic> = {
@@ -162,6 +165,9 @@ export type Mode = 'identify' | 'transcribe' | 'spell' | 'sing';
 export type Direction = 'asc' | 'desc' | 'harm';
 export type Register = 'low' | 'mid' | 'high';
 export type ChordStyle = 'block' | 'arpeggio';
+export type Input = 'keyboard' | 'staff';
+/** What Identify asks about when inversions are on. */
+export type IdentifyTarget = 'quality' | 'inversion' | 'both';
 
 export interface Settings {
   mode: Mode;
@@ -169,14 +175,16 @@ export interface Settings {
   directions: Direction[];
   chordStyle: ChordStyle;
   inversions: boolean;
+  identify: IdentifyTarget;
+  input: Input;
   register: Register;
 }
 
 export const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: 'identify', label: 'Identify', hint: 'Listen and name what you hear.' },
-  { id: 'transcribe', label: 'Transcribe', hint: 'Listen and find the notes on the keyboard. The root is given.' },
+  { id: 'transcribe', label: 'Transcribe', hint: 'Listen and write down the notes. The first note is given.' },
   { id: 'sing', label: 'Sing', hint: 'Hear a note, sing the target, then check yourself.' },
-  { id: 'spell', label: 'Spell', hint: 'Theory: build it on the keyboard from its name.' },
+  { id: 'spell', label: 'Spell', hint: 'Theory: write it out from its name.' },
 ];
 
 /** Range for the given (reference) note, by register. Chosen to sit comfortably for most voices. */
@@ -193,6 +201,8 @@ export function defaultSettings(topic: Topic): Settings {
     directions: ['asc'],
     chordStyle: 'arpeggio',
     inversions: false,
+    identify: 'quality',
+    input: 'keyboard',
     register: 'mid',
   };
 }
@@ -201,14 +211,16 @@ export function defaultSettings(topic: Topic): Settings {
 
 export interface Question {
   item: Item;
-  /** Given note: the first note heard for intervals, the root (or bass) for chords. */
+  /** Given note: the first note heard for intervals, the bass (lowest note) for chords. */
   reference: number;
-  /** All notes, in the order they are played. */
+  /** All notes, in the order they are played (low to high for chords). */
   midis: number[];
   /** Spelling for each MIDI note in the question. */
   spelled: Map<number, Note>;
   /** Spelled root of the chord, or lower note of the interval. */
   root: Note;
+  /** MIDI note of the chord root (for intervals, the lower note). */
+  rootMidi: number;
   style: PlayStyle;
   direction?: Direction;
   inversion: number;
@@ -217,8 +229,23 @@ export interface Question {
 const rand = (lo: number, hi: number) => lo + Math.floor(Math.random() * (hi - lo + 1));
 const pick = <T>(xs: T[]): T => xs[Math.floor(Math.random() * xs.length)];
 
+/** Spelling for every note of a chord voiced from `rootMidi`. */
+export function spellVoicing(root: Note, rootMidi: number, quality: ChordQuality, midis: number[]): Map<number, Note> {
+  return new Map(
+    midis.map((m) => {
+      const tone = quality.tones.find((t) => t.semitones === (m - rootMidi) % 12)!;
+      return [m, transpose(root, tone.number, tone.semitones)];
+    }),
+  );
+}
+
 export function makeQuestion(topic: Topic, s: Settings, previous?: Question): Question {
-  const pool = topic.items.filter((i) => s.items.includes(i.id));
+  let pool = topic.items.filter((i) => s.items.includes(i.id));
+  // Drilling inversions alone is meaningless for symmetric chords, so leave them out when there are others.
+  if (topic.isChord && s.inversions && s.mode === 'identify' && s.identify === 'inversion') {
+    const asymmetric = pool.filter((i) => !SYMMETRIC.has(i.id));
+    if (asymmetric.length) pool = asymmetric;
+  }
   let item = pick(pool);
   // Avoid repeating the same item twice in a row when there is a choice.
   if (pool.length > 1 && previous && item.id === previous.item.id) item = pick(pool.filter((i) => i !== item));
@@ -247,6 +274,7 @@ export function makeQuestion(topic: Topic, s: Settings, previous?: Question): Qu
       midis,
       spelled,
       root,
+      rootMidi: low,
       style: direction === 'harm' ? 'harmonic' : 'melodic',
       direction,
       inversion: 0,
@@ -254,19 +282,18 @@ export function makeQuestion(topic: Topic, s: Settings, previous?: Question): Qu
   }
 
   const quality = QUALITY_BY_ID.get(item.id)!;
-  const inversion = s.inversions && s.mode === 'identify' ? rand(0, quality.tones.length - 1) : 0;
-  const root = bestRoot(reference, quality.tones);
-  const midis = chordMidi(reference, quality, inversion);
-  const toneSemis = quality.tones.map((t) => t.semitones);
-  const spelled = new Map(
-    midis.map((m) => [m, transpose(root, quality.tones[toneSemis.indexOf((m - reference) % 12)].number, (m - reference) % 12)]),
-  );
+  const inversion = s.inversions ? rand(0, quality.tones.length - 1) : 0;
+  // The register applies to the bass note, so inversions sit in the same range as root-position chords.
+  const rootMidi = reference - quality.tones[inversion].semitones;
+  const root = bestRoot(rootMidi, quality.tones);
+  const midis = chordMidi(rootMidi, quality, inversion);
   return {
     item,
-    reference,
+    reference: midis[0],
     midis,
-    spelled,
+    spelled: spellVoicing(root, rootMidi, quality, midis),
     root,
+    rootMidi,
     style: s.chordStyle === 'block' ? 'harmonic' : 'arpeggio-block',
     inversion,
   };

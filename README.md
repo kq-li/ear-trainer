@@ -6,9 +6,12 @@ Each topic has a **Learn** page (explanations, playable examples in any key, son
 **Practice** page with four modes:
 
 - **Identify**: hear it, name it. After answering, tap any option to hear it and compare.
-- **Transcribe**: hear it, find the notes on the keyboard (root given).
+- **Transcribe**: hear it, then write the notes on the keyboard or on a grand staff (first note given).
 - **Sing**: hear a starting note, sing the target, then check and grade yourself.
-- **Spell**: theory drill. Build an interval or chord on the keyboard from its name.
+- **Spell**: theory drill. Build an interval or chord from its name, on the keyboard or the staff. On the staff,
+  spelling counts (a minor 6th above E is C, not B♯).
+
+Chord topics can include inversions: Identify can ask about the quality, the inversion, or both.
 
 ## Develop
 
@@ -29,4 +32,6 @@ that it works fully offline. Sound plays even with the silent switch on (iOS 17+
 
 ## Credits
 
-Piano samples: [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) by Alexander Holm, CC-BY 3.0.
+- Piano samples: [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) by Alexander Holm, CC-BY 3.0.
+- Music notation: a subset of [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg Media Technologies,
+  SIL Open Font License 1.1 (`licenses/Bravura-OFL.txt`).

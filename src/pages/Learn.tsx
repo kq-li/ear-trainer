@@ -2,7 +2,10 @@ import { useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { piano } from '../audio';
 import { Keyboard, type KeyMark } from '../components/Keyboard';
+import { Staff } from '../components/Staff';
 import {
+  FIGURED_BASS,
+  INVERSION_NAMES,
   ROOTS,
   SEVENTHS,
   TRIADS,
@@ -10,10 +13,11 @@ import {
   chordSymbol,
   noteName,
   pitchClass,
+  staffStep,
   transpose,
   type Note,
 } from '../theory';
-import { QUALITY_BY_ID, type Item, type Topic } from '../topics';
+import { QUALITY_BY_ID, spellVoicing, type Item, type Topic } from '../topics';
 
 const MAJOR_SCALE = [0, 2, 4, 5, 7, 9, 11];
 
@@ -31,6 +35,16 @@ function MiniKeyboard({ notes }: { notes: { midi: number; note: Note }[] }) {
   return <Keyboard low={low} high={high} marks={marks} labels={labels} compact />;
 }
 
+/** Small read-only grand staff: chords stacked in one column, intervals as two notes in sequence. */
+function MiniStaff({ notes, stacked }: { notes: { midi: number; note: Note }[]; stacked: boolean }) {
+  const staffNotes = notes.map((n, i) => ({ step: staffStep(n.note, n.midi), acc: n.note.acc, column: stacked ? 0 : i }));
+  return (
+    <div class="staff-wrap learn-staff">
+      <Staff notes={staffNotes} columns={stacked ? 1 : 2} />
+    </div>
+  );
+}
+
 function ItemCard({ item, root, rootMidi, isChord }: { item: Item; root: Note; rootMidi: number; isChord: boolean }) {
   const notes = example(root, rootMidi, item);
   const midis = notes.map((n) => n.midi);
@@ -45,6 +59,7 @@ function ItemCard({ item, root, rootMidi, isChord }: { item: Item; root: Note; r
         <span class="example">{title}</span>
       </div>
       <p class="formula">{isChord ? item.tones.map((t) => t.label).join(' – ') : `${item.tones[1].semitones} half steps`}</p>
+      <MiniStaff notes={notes} stacked={isChord} />
       <MiniKeyboard notes={notes} />
       <div class="row wrap">
         {isChord ? (
@@ -94,6 +109,66 @@ function ItemCard({ item, root, rootMidi, isChord }: { item: Item; root: Note; r
           )}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** Every inversion of one chord quality in the chosen key, with slash names and figured bass. */
+function Inversions({ root, rootMidi, topic }: { root: Note; rootMidi: number; topic: Topic }) {
+  const [qualityId, setQualityId] = useState(topic.items[0].id);
+  const quality = QUALITY_BY_ID.get(qualityId)!;
+  const size = quality.tones.length;
+  const inversions = quality.tones.map((tone, inv) => {
+    const midis = chordMidi(rootMidi, quality, inv);
+    const spelled = spellVoicing(root, rootMidi, quality, midis);
+    const bass = noteName(spelled.get(midis[0])!);
+    const name = inv ? `${noteName(root)}${quality.symbol}/${bass}` : chordSymbol(root, quality);
+    return { inv, tone, midis, name, notes: midis.map((m) => ({ midi: m, note: spelled.get(m)! })) };
+  });
+
+  return (
+    <section class="card">
+      <h3>Inversions</h3>
+      <p>
+        An inversion uses the same notes with a different one in the bass. <strong>Root position</strong> has the root on
+        the bottom, <strong>1st inversion</strong> the 3rd, <strong>2nd inversion</strong> the 5th
+        {size === 4 && (
+          <>
+            , and <strong>3rd inversion</strong> the 7th
+          </>
+        )}
+        .
+      </p>
+      <p>
+        Lead sheets write inversions as <strong>slash chords</strong>: C/E means a C chord with E in the bass. The small
+        numbers are classical <em>figured bass</em> ({FIGURED_BASS[size].slice(1).join(', ')}).
+      </p>
+      <p>
+        <strong>Listening tip:</strong> the quality doesn’t change, so listen to the bass and ask which chord tone it is.
+        Root position sounds grounded. 1st inversion sounds lighter. 2nd inversion sounds unsettled, like it wants to move.
+      </p>
+      <div class="chips">
+        {topic.items.map((i) => (
+          <button key={i.id} class={`chip${i.id === qualityId ? ' on' : ''}`} onClick={() => setQualityId(i.id)}>
+            {i.short}
+          </button>
+        ))}
+      </div>
+      <div class="inversion-row">
+        {inversions.map((x) => (
+          <button key={x.inv} class="btn inversion-cell" onClick={() => piano.play(x.midis, 'arpeggio-block')}>
+            <span>
+              {INVERSION_NAMES[x.inv]} <span class="muted small">{FIGURED_BASS[size][x.inv]}</span>
+            </span>
+            <span class="example">{x.name}</span>
+            <MiniStaff notes={x.notes} stacked />
+            <span class="muted small">bass: {x.tone.label}</span>
+          </button>
+        ))}
+      </div>
+      <button class="btn small" onClick={() => piano.playSequence(inversions.map((x) => x.midis), 1.1)}>
+        ▶ Play all inversions
+      </button>
     </section>
   );
 }
@@ -182,10 +257,6 @@ const INTROS: Record<Topic['id'], ComponentChildren> = {
         minor. The 5th is perfect, diminished (♭5) or augmented (♯5).
       </p>
       <p>
-        <strong>Inversions</strong> keep the same notes with a different one in the bass. 1st inversion has the 3rd on the
-        bottom, 2nd inversion has the 5th. The quality doesn’t change, so train your ear to hear through the inversions.
-      </p>
-      <p>
         <strong>Sing it:</strong> arpeggiate 1–3–5–3–1 on each quality. Singing the chord tones is the fastest way to
         internalize them.
       </p>
@@ -249,6 +320,7 @@ export function Learn({ topic }: { topic: Topic }) {
         <ItemCard key={item.id} item={item} root={root} rootMidi={rootMidi} isChord={topic.isChord} />
       ))}
 
+      {topic.isChord && <Inversions root={root} rootMidi={rootMidi} topic={topic} />}
       {topic.isChord && <DiatonicChords root={root} rootMidi={rootMidi} sevenths={topic.id === 'sevenths'} />}
     </main>
   );

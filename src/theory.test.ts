@@ -8,6 +8,8 @@ import {
   noteName,
   spellChord,
   spelledWithOctave,
+  staffStep,
+  stepToMidi,
   transpose,
   type ChordQuality,
   type Note,
@@ -75,5 +77,17 @@ describe('spelledWithOctave', () => {
     expect(spelledWithOctave(n('C'), 60)).toBe('C4');
     expect(spelledWithOctave(n('B', 1), 60)).toBe('B♯3');
     expect(spelledWithOctave(n('C', -1), 59)).toBe('C♭4');
+  });
+});
+
+describe('staff steps', () => {
+  it('maps spelled notes to diatonic steps and back', () => {
+    expect(staffStep(n('C'), 60)).toBe(28);
+    expect(staffStep(n('B', 1), 60)).toBe(27);
+    expect(staffStep(n('C', -1), 59)).toBe(28);
+    expect(staffStep(n('G'), 43)).toBe(18);
+    expect(stepToMidi(28, 0)).toBe(60);
+    expect(stepToMidi(27, 1)).toBe(60);
+    expect(stepToMidi(34, -1)).toBe(70);
   });
 });

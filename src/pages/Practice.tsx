@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { piano } from '../audio';
-import { Keyboard, type KeyMark } from '../components/Keyboard';
-import { INVERSION_NAMES, chordMidi, chordSymbol, mod, noteName, spelledWithOctave } from '../theory';
+import { AnswerKeyboard, KeyboardAnswer } from '../components/KeyboardAnswer';
+import { StaffAnswer } from '../components/StaffAnswer';
+import { FIGURED_BASS, INVERSION_NAMES, chordMidi, chordSymbol, noteName, spelledWithOctave } from '../theory';
 import { loadSettings, saveSettings } from '../storage';
 import {
   MODES,
   QUALITY_BY_ID,
+  SYMMETRIC,
   makeQuestion,
   type Direction,
+  type IdentifyTarget,
   type Item,
   type Question,
   type Settings,
@@ -58,38 +61,41 @@ const DIRECTIONS: Option<Direction>[] = [
 
 const nameOf = (q: Question, midi: number) => spelledWithOctave(q.spelled.get(midi)!, midi);
 
-/** Keyboard range: wide enough for the answer, based only on the given note so it doesn't give the answer away. */
-function rangeFor(q: Question): [number, number] {
-  const low = q.direction === 'desc' ? 12 * Math.floor((q.reference - 12) / 12) : 12 * Math.floor(Math.min(...q.midis) / 12);
-  const high = Math.max(low + 24, 12 * Math.ceil((Math.max(...q.midis) + 1) / 12));
-  return [low, high];
-}
-
-/** Full answer text, e.g. "Major 6th: E♭3 → C4" or "E♭m7 (E♭ G♭ B♭ D♭), 1st inversion". */
-function answerText(topic: Topic, q: Question): string {
-  if (!topic.isChord) return `${q.item.name}: ${q.midis.map((m) => nameOf(q, m)).join(q.direction === 'harm' ? ' + ' : ' → ')}`;
+/** Chord name with slash bass for inversions: "E♭maj7/G", or "C major" in root position. */
+function chordName(q: Question): string {
   const quality = QUALITY_BY_ID.get(q.item.id)!;
-  const notes = [...q.midis].sort((a, b) => a - b).map((m) => noteName(q.spelled.get(m)!));
-  const inv = q.inversion ? `, ${INVERSION_NAMES[q.inversion].toLowerCase()}` : '';
-  return `${chordSymbol(q.root, quality)} (${notes.join(' ')})${inv}`;
+  if (!q.inversion) return chordSymbol(q.root, quality);
+  return `${noteName(q.root)}${quality.symbol}/${noteName(q.spelled.get(q.reference)!)}`;
 }
 
-function promptText(topic: Topic, s: Settings, q: Question): string {
+/** Full answer text, e.g. "Major 6th: E♭3 → C4" or "E♭maj7/G (G B♭ D E♭), 1st inversion". */
+function answerText(isChord: boolean, q: Question): string {
+  if (!isChord) return `${q.item.name}: ${q.midis.map((m) => nameOf(q, m)).join(q.direction === 'harm' ? ' + ' : ' → ')}`;
+  const notes = q.midis.map((m) => noteName(q.spelled.get(m)!)).join(' ');
+  const inv = q.inversion ? `, ${INVERSION_NAMES[q.inversion].toLowerCase()}` : '';
+  return `${chordName(q)} (${notes})${inv}`;
+}
+
+function promptText(topic: Topic, s: Settings, target: IdentifyTarget, q: Question): string {
   const ref = nameOf(q, q.reference);
-  const symbol = topic.isChord ? chordSymbol(q.root, QUALITY_BY_ID.get(q.item.id)!) : '';
   const way = q.direction === 'desc' ? 'below' : 'above';
+  const given = q.inversion ? 'bass' : 'root';
   switch (s.mode) {
     case 'identify':
-      return 'What do you hear?';
+      if (target === 'inversion') return `${q.item.name} chord. Which inversion?`;
+      return target === 'both' ? 'Name the chord and its inversion.' : 'What do you hear?';
     case 'transcribe':
-      if (topic.isChord) return `The root is ${ref}. Find the other notes.`;
-      return `The ${q.direction === 'harm' ? 'lower' : 'first'} note is ${ref}. Find the other note.`;
+      if (topic.isChord) return `The ${given} is ${ref}. Write the other notes.`;
+      return `The ${q.direction === 'harm' ? 'lower' : 'first'} note is ${ref}. Write the other note.`;
     case 'spell':
-      return topic.isChord ? `Build ${symbol} on ${ref}.` : `Find the ${q.item.name.toLowerCase()} ${way} ${ref}.`;
-    case 'sing':
-      return topic.isChord
-        ? `Sing ${symbol} from the root: ${q.item.tones.map((t) => t.label).join(' – ')}`
-        : `Sing a ${q.item.name.toLowerCase()} ${q.direction === 'desc' ? 'down' : 'up'}.`;
+      if (!topic.isChord) return `Write the ${q.item.name.toLowerCase()} ${way} ${ref}.`;
+      return q.inversion ? `Build ${chordName(q)} (${INVERSION_NAMES[q.inversion].toLowerCase()}).` : `Build ${chordName(q)} on ${ref}.`;
+    case 'sing': {
+      if (!topic.isChord) return `Sing a ${q.item.name.toLowerCase()} ${q.direction === 'desc' ? 'down' : 'up'}.`;
+      const tones = q.item.tones.map((t) => t.label);
+      const order = [...tones.slice(q.inversion), ...tones.slice(0, q.inversion)];
+      return `Sing ${chordName(q)} from the ${given}: ${order.join(' – ')}`;
+    }
   }
 }
 
@@ -97,8 +103,9 @@ export function Practice({ topic }: { topic: Topic }) {
   const [settings, setSettings] = useState(() => loadSettings(topic));
   const [phase, setPhase] = useState<Phase>('idle');
   const [q, setQ] = useState<Question | null>(null);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [picked, setPicked] = useState<string | null>(null);
+  const [qid, setQid] = useState(0);
+  const [pickedItem, setPickedItem] = useState<string | null>(null);
+  const [pickedInv, setPickedInv] = useState<number | null>(null);
   const [correct, setCorrect] = useState<boolean | null>(null);
   const [score, setScore] = useState({ right: 0, total: 0 });
   const [loading, setLoading] = useState(false);
@@ -109,7 +116,9 @@ export function Practice({ topic }: { topic: Topic }) {
   useEffect(() => () => (clearTimer(), piano.stop()), []);
 
   const mode = settings.mode;
-  const usesKeyboard = mode === 'transcribe' || mode === 'spell';
+  const writes = mode === 'transcribe' || mode === 'spell';
+  const target: IdentifyTarget = topic.isChord && settings.inversions ? settings.identify : 'quality';
+  const inversionCount = topic.isChord ? topic.items[0].tones.length : 0;
 
   const update = (patch: Partial<Settings>) => {
     const next = { ...settings, ...patch };
@@ -121,20 +130,17 @@ export function Practice({ topic }: { topic: Topic }) {
     setQ(null);
   };
 
-  const playPrompt = (question: Question) => {
-    if (mode === 'sing') piano.play([question.reference], 'melodic');
-    else if (mode !== 'spell') piano.play(question.midis, question.style);
-  };
-
   const next = () => {
     clearTimer();
     const nq = makeQuestion(topic, settings, q ?? undefined);
     setQ(nq);
-    setSelected(new Set());
-    setPicked(null);
+    setQid((n) => n + 1);
+    setPickedItem(null);
+    setPickedInv(null);
     setCorrect(null);
     setPhase('asking');
-    playPrompt(nq);
+    if (mode === 'sing') piano.play([nq.reference], 'melodic');
+    else if (mode !== 'spell') piano.play(nq.midis, nq.style);
   };
 
   const start = async () => {
@@ -150,92 +156,55 @@ export function Practice({ topic }: { topic: Topic }) {
     setPhase('answered');
   };
 
+  /** Called by the keyboard and staff inputs; plays the real answer to compare. */
+  const submitWritten = (ok: boolean) => {
+    if (!q) return;
+    finish(ok);
+    piano.play(q.midis, q.style);
+  };
+
   // ----- Identify -----
 
-  /** The notes an item would produce in the current question, for comparing answers. */
-  const midisFor = (item: Item): number[] => {
+  /** The notes an item (or inversion) would produce in the current question, for comparing answers. */
+  const midisFor = (item: Item, inversion: number): number[] => {
     if (!q) return [];
     if (!topic.isChord) {
       const semis = item.tones[1].semitones;
       return q.direction === 'desc' ? [q.reference, q.reference - semis] : [q.reference, q.reference + semis];
     }
     const quality = QUALITY_BY_ID.get(item.id)!;
-    return chordMidi(q.reference, quality, Math.min(q.inversion, quality.tones.length - 1));
+    return chordMidi(q.rootMidi, quality, Math.min(inversion, quality.tones.length - 1));
   };
 
-  const choose = (item: Item) => {
+  const evaluate = (item: string | null, inv: number | null) => {
     if (!q) return;
-    if (phase === 'answered') {
-      piano.play(midisFor(item), q.style);
-      return;
-    }
-    const ok = item.id === q.item.id;
-    setPicked(item.id);
+    if ((target !== 'inversion' && item === null) || (target !== 'quality' && inv === null)) return;
+    // Every inversion of a symmetric chord sounds the same, so any inversion answer counts.
+    const invOk = target === 'quality' || inv === q.inversion || SYMMETRIC.has(q.item.id);
+    const ok = (target === 'inversion' || item === q.item.id) && invOk;
     finish(ok);
     if (ok) timer.current = window.setTimeout(next, 1300);
   };
 
-  // ----- Transcribe / Spell -----
-
-  const tapKey = (midi: number) => {
-    void piano.tap(midi);
-    if (!q || phase !== 'asking' || midi === q.reference) return;
-    const s = new Set(selected);
-    if (s.has(midi)) s.delete(midi);
-    else s.add(midi);
-    setSelected(s);
-  };
-
-  const check = (giveUp = false) => {
+  const chooseItem = (item: Item) => {
     if (!q) return;
-    let ok = false;
-    if (!giveUp) {
-      if (topic.isChord) {
-        const want = new Set(q.midis.map((m) => mod(m, 12)));
-        const got = new Set([q.reference, ...selected].map((m) => mod(m, 12)));
-        ok = want.size === got.size && [...want].every((p) => got.has(p));
-      } else {
-        const target = q.midis.find((m) => m !== q.reference)!;
-        ok = selected.size === 1 && selected.has(target);
-      }
-    }
-    finish(ok);
-    piano.play(q.midis, q.style);
+    if (phase === 'answered') return void piano.play(midisFor(item, q.inversion), q.style);
+    setPickedItem(item.id);
+    evaluate(item.id, pickedInv);
   };
 
-  // ----- Keyboard marks -----
-
-  const keyboardMarks = (): { marks: Map<number, KeyMark>; labels: Map<number, string> } => {
-    const marks = new Map<number, KeyMark>();
-    const labels = new Map<number, string>();
-    if (!q) return { marks, labels };
-    if (phase === 'asking') {
-      selected.forEach((m) => marks.set(m, 'selected'));
-    } else {
-      const answerPcs = new Map(q.midis.map((m) => [mod(m, 12), m]));
-      for (const m of q.midis) {
-        const hit = [...selected].some((s) => (topic.isChord ? mod(s, 12) === mod(m, 12) : s === m));
-        marks.set(m, !usesKeyboard ? 'highlight' : hit ? 'correct' : 'missed');
-        labels.set(m, noteName(q.spelled.get(m)!));
-      }
-      selected.forEach((s) => {
-        const match = topic.isChord ? answerPcs.get(mod(s, 12)) : q.midis.includes(s) ? s : undefined;
-        if (match === undefined) marks.set(s, 'wrong');
-        else if (!marks.has(s)) {
-          marks.set(s, 'correct');
-          labels.set(s, noteName(q.spelled.get(match)!));
-        }
-      });
-    }
-    marks.set(q.reference, 'root');
-    labels.set(q.reference, noteName(q.spelled.get(q.reference)!));
-    return { marks, labels };
+  const chooseInversion = (inv: number) => {
+    if (!q) return;
+    if (phase === 'answered') return void piano.play(midisFor(q.item, inv), q.style);
+    setPickedInv(inv);
+    evaluate(pickedItem, inv);
   };
+
+  const answerState = (isAnswer: boolean, isPicked: boolean) =>
+    phase === 'answered' ? (isAnswer ? 'correct' : isPicked ? 'wrong' : '') : isPicked ? 'picked' : '';
 
   const pool = topic.items.filter((i) => settings.items.includes(i.id));
-  const showKeyboard = q && (usesKeyboard || phase === 'answered');
-  const { marks, labels } = keyboardMarks();
-  const range = q ? rangeFor(q) : [48, 72];
+  const singDirections = settings.directions.filter((d) => d !== 'harm');
 
   return (
     <main class="page practice">
@@ -254,10 +223,26 @@ export function Practice({ topic }: { topic: Topic }) {
       <h1>{topic.title}</h1>
 
       <Segmented options={MODES} value={mode} onChange={(m) => update({ mode: m })} />
+      {writes && (
+        <div class="input-toggle">
+          <Segmented
+            options={[
+              { id: 'keyboard', label: 'On keyboard' },
+              { id: 'staff', label: 'On staff' },
+            ]}
+            value={settings.input}
+            onChange={(input) => update({ input })}
+          />
+        </div>
+      )}
       <p class="muted small mode-hint">{MODES.find((m) => m.id === mode)!.hint}</p>
 
       <button class="settings-toggle" onClick={() => setShowSettings(!showSettings)} aria-expanded={showSettings}>
-        {showSettings ? '▾' : '▸'} Settings <span class="muted small">({pool.map((i) => i.short).join(', ')})</span>
+        {showSettings ? '▾' : '▸'} Settings{' '}
+        <span class="muted small">
+          ({pool.map((i) => i.short).join(', ')}
+          {settings.inversions && topic.isChord ? ' · inversions' : ''})
+        </span>
       </button>
       {showSettings && (
         <section class="card settings">
@@ -267,19 +252,44 @@ export function Practice({ topic }: { topic: Topic }) {
             value={settings.items}
             onChange={(items) => update({ items })}
           />
-          {!topic.isChord && mode !== 'spell' && mode !== 'sing' && (
+          {!topic.isChord && (
             <>
               <label>Direction</label>
-              <Chips options={DIRECTIONS} value={settings.directions} onChange={(directions) => update({ directions })} />
+              {mode === 'spell' || mode === 'sing' ? (
+                <Chips
+                  options={DIRECTIONS.slice(0, 2)}
+                  value={singDirections.length ? singDirections : ['asc']}
+                  onChange={(directions) => update({ directions })}
+                />
+              ) : (
+                <Chips options={DIRECTIONS} value={settings.directions} onChange={(directions) => update({ directions })} />
+              )}
             </>
           )}
-          {!topic.isChord && (mode === 'spell' || mode === 'sing') && (
+          {topic.isChord && (
             <>
-              <label>Direction</label>
-              <Chips
-                options={DIRECTIONS.slice(0, 2)}
-                value={settings.directions.filter((d) => d !== 'harm').length ? settings.directions.filter((d) => d !== 'harm') : ['asc']}
-                onChange={(directions) => update({ directions })}
+              <label>Inversions</label>
+              <Segmented
+                options={[
+                  { id: 'off', label: 'Root position' },
+                  { id: 'on', label: 'All inversions' },
+                ]}
+                value={settings.inversions ? 'on' : 'off'}
+                onChange={(v) => update({ inversions: v === 'on' })}
+              />
+            </>
+          )}
+          {topic.isChord && settings.inversions && mode === 'identify' && (
+            <>
+              <label>Identify</label>
+              <Segmented
+                options={[
+                  { id: 'quality', label: 'Quality' },
+                  { id: 'inversion', label: 'Inversion' },
+                  { id: 'both', label: 'Both' },
+                ]}
+                value={settings.identify}
+                onChange={(identify) => update({ identify })}
               />
             </>
           )}
@@ -293,19 +303,6 @@ export function Practice({ topic }: { topic: Topic }) {
                 ]}
                 value={settings.chordStyle}
                 onChange={(chordStyle) => update({ chordStyle })}
-              />
-            </>
-          )}
-          {topic.isChord && mode === 'identify' && (
-            <>
-              <label>Inversions</label>
-              <Segmented
-                options={[
-                  { id: 'off', label: 'Root position' },
-                  { id: 'on', label: 'Mixed inversions' },
-                ]}
-                value={settings.inversions ? 'on' : 'off'}
-                onChange={(v) => update({ inversions: v === 'on' })}
               />
             </>
           )}
@@ -330,7 +327,7 @@ export function Practice({ topic }: { topic: Topic }) {
         </div>
       ) : (
         <section class="question">
-          <p class="prompt">{promptText(topic, settings, q)}</p>
+          <p class="prompt">{promptText(topic, settings, target, q)}</p>
 
           <div class="row wrap center">
             {mode === 'sing' ? (
@@ -338,60 +335,68 @@ export function Practice({ topic }: { topic: Topic }) {
                 ▶ Starting note
               </button>
             ) : (
-              mode !== 'spell' && (
+              (mode !== 'spell' || phase === 'answered') && (
                 <button class="btn" onClick={() => piano.play(q.midis, q.style)}>
-                  ▶ Replay
+                  ▶ {mode === 'spell' ? 'Hear it' : 'Replay'}
                 </button>
               )
             )}
             {mode === 'transcribe' && (
               <button class="btn" onClick={() => piano.tap(q.reference)}>
-                ▶ {topic.isChord ? 'Root' : 'Given note'}
+                ▶ Given note
               </button>
             )}
           </div>
 
-          {mode === 'identify' && (
+          {mode === 'identify' && target !== 'inversion' && (
             <div class="answers">
-              {pool.map((item) => {
-                const state =
-                  phase === 'answered'
-                    ? item.id === q.item.id
-                      ? 'correct'
-                      : item.id === picked
-                        ? 'wrong'
-                        : ''
-                    : '';
-                return (
-                  <button key={item.id} class={`btn answer ${state}`} onClick={() => choose(item)}>
-                    <span class="answer-short">{item.short}</span>
-                    <span class="answer-name">{item.name}</span>
-                  </button>
-                );
-              })}
+              {pool.map((item) => (
+                <button
+                  key={item.id}
+                  class={`btn answer ${answerState(item.id === q.item.id, item.id === pickedItem)}`}
+                  onClick={() => chooseItem(item)}
+                >
+                  <span class="answer-short">{item.short}</span>
+                  <span class="answer-name">{item.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {mode === 'identify' && target !== 'quality' && (
+            <div class="answers inversions">
+              {INVERSION_NAMES.slice(0, inversionCount).map((name, inv) => (
+                <button
+                  key={inv}
+                  class={`btn answer ${answerState(inv === q.inversion, inv === pickedInv)}`}
+                  onClick={() => chooseInversion(inv)}
+                >
+                  <span class="answer-short">{name}</span>
+                  <span class="answer-name">{FIGURED_BASS[inversionCount][inv]}</span>
+                </button>
+              ))}
             </div>
           )}
 
-          {showKeyboard && <Keyboard low={range[0]} high={range[1]} marks={marks} labels={labels} focus={q.reference} onTap={tapKey} />}
+          {writes &&
+            (settings.input === 'staff' ? (
+              <StaffAnswer key={qid} q={q} isChord={topic.isChord} answered={phase === 'answered'} onSubmit={submitWritten} />
+            ) : (
+              <KeyboardAnswer key={qid} q={q} isChord={topic.isChord} answered={phase === 'answered'} onSubmit={submitWritten} />
+            ))}
+
+          {!writes && phase === 'answered' && <AnswerKeyboard q={q} />}
 
           {phase === 'answered' && (
             <div class={`result ${mode === 'sing' ? '' : correct ? 'good' : 'bad'}`}>
-              <strong>{mode === 'sing' ? 'Answer' : correct ? 'Correct!' : 'Not quite.'}</strong> {answerText(topic, q)}
+              <strong>{mode === 'sing' ? 'Answer' : correct ? 'Correct!' : 'Not quite.'}</strong> {answerText(topic.isChord, q)}
+              {mode === 'identify' && target !== 'quality' && SYMMETRIC.has(q.item.id) && (
+                <div class="muted small">{q.item.name} chords sound the same in every inversion, so any inversion counts.</div>
+              )}
               {mode === 'identify' && !correct && <div class="muted small">Tap any answer to hear it and compare.</div>}
             </div>
           )}
 
           <div class="row wrap center actions">
-            {phase === 'asking' && usesKeyboard && (
-              <>
-                <button class="btn" onClick={() => check(true)}>
-                  Show answer
-                </button>
-                <button class="btn primary" onClick={() => check()} disabled={!selected.size}>
-                  Check
-                </button>
-              </>
-            )}
             {phase === 'asking' && mode === 'sing' && (
               <button
                 class="btn primary"

@@ -37,7 +37,7 @@ export function Home() {
       )}
 
       <footer class="muted small">
-        Piano: Salamander Grand Piano by Alexander Holm (CC-BY 3.0).
+        Piano: Salamander Grand Piano by Alexander Holm (CC-BY 3.0). Notation: Bravura (SIL OFL 1.1).
       </footer>
     </main>
   );
