@@ -67,6 +67,11 @@ class Piano {
     );
   }
 
+  /** True once a tap has created the audio context, so later playback needs no Start button. */
+  get unlocked() {
+    return this.ctx !== null;
+  }
+
   get loaded() {
     return this.buffers.size === SAMPLES.size;
   }

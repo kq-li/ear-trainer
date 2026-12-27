@@ -63,7 +63,7 @@ export function KeyboardAnswer({ q, isChord, answered, onSubmit }: Props) {
       labels.set(m, noteName(q.spelled.get(m)!));
     }
     selected.forEach((s) => {
-      const match = isChord ? answerByPc.get(mod(s, 12)) : s;
+      const match = isChord ? answerByPc.get(mod(s, 12)) : q.midis.includes(s) ? s : undefined;
       if (match === undefined || !matches(s, match)) marks.set(s, 'wrong');
       else if (!marks.has(s)) {
         marks.set(s, 'correct');

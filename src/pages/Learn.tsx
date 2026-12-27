@@ -292,7 +292,7 @@ export function Learn({ topic }: { topic: Topic }) {
         <a href="#/" class="back">
           ‹ Home
         </a>
-        <a class="btn small primary" href={`#/practice/${topic.id}`}>
+        <a class="btn small primary" href={`#/practice/${topic.id}`} onClick={() => void piano.unlock()}>
           Practice ›
         </a>
       </nav>

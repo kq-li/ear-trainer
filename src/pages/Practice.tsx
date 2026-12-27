@@ -111,28 +111,49 @@ export function Practice({ topic }: { topic: Topic }) {
   const [loading, setLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  const qidRef = useRef(0);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   const clearTimer = () => window.clearTimeout(timer.current);
-  useEffect(() => () => (clearTimer(), piano.stop()), []);
+  /** Advance to a fresh question after `ms`, unless the user has already moved on. */
+  const advanceAfter = (ms: number, s = settingsRef.current) => {
+    clearTimer();
+    const id = qidRef.current;
+    timer.current = window.setTimeout(() => qidRef.current === id && next(s), ms);
+  };
+
+  useEffect(() => {
+    // Audio already unlocked by an earlier tap (e.g. the Practice link): skip the Start button.
+    if (piano.unlocked) void start();
+    return () => (clearTimer(), piano.stop());
+  }, []);
 
   const mode = settings.mode;
   const writes = mode === 'transcribe' || mode === 'spell';
   const target: IdentifyTarget = topic.isChord && settings.inversions ? settings.identify : 'quality';
   const inversionCount = topic.isChord ? topic.items[0].tones.length : 0;
 
+  /** Save a settings change. A running session continues with a fresh question instead of going back to Start. */
   const update = (patch: Partial<Settings>) => {
-    const next = { ...settings, ...patch };
-    setSettings(next);
-    saveSettings(topic, next);
-    clearTimer();
+    const ns = { ...settings, ...patch };
+    setSettings(ns);
+    settingsRef.current = ns;
+    saveSettings(topic, ns);
+    if (!q) return;
+    // Switching between keyboard and staff keeps the current question.
+    if (Object.keys(patch).every((k) => k === 'input')) return;
     piano.stop();
-    setPhase('idle');
-    setQ(null);
+    // Debounced, so tapping through several chips plays only one new question.
+    if (patch.mode) next(ns);
+    else advanceAfter(450, ns);
   };
 
-  const next = () => {
+  const next = (s = settingsRef.current) => {
     clearTimer();
-    const nq = makeQuestion(topic, settings, q ?? undefined);
+    const mode = s.mode;
+    const nq = makeQuestion(topic, s, q ?? undefined);
+    qidRef.current += 1;
     setQ(nq);
     setQid((n) => n + 1);
     setPickedItem(null);
@@ -156,11 +177,18 @@ export function Practice({ topic }: { topic: Topic }) {
     setPhase('answered');
   };
 
-  /** Called by the keyboard and staff inputs; plays the real answer to compare. */
+  /**
+   * Called by the keyboard and staff inputs. Plays the real answer to compare, except after a
+   * correct transcription (already heard). Correct answers move on by themselves.
+   */
   const submitWritten = (ok: boolean) => {
     if (!q) return;
     finish(ok);
-    piano.play(q.midis, q.style);
+    if (ok && mode === 'transcribe') return advanceAfter(1300);
+    const id = qidRef.current;
+    void piano.play(q.midis, q.style).then((secs) => {
+      if (ok && qidRef.current === id) advanceAfter(secs * 1000);
+    });
   };
 
   // ----- Identify -----
@@ -183,7 +211,7 @@ export function Practice({ topic }: { topic: Topic }) {
     const invOk = target === 'quality' || inv === q.inversion || SYMMETRIC.has(q.item.id);
     const ok = (target === 'inversion' || item === q.item.id) && invOk;
     finish(ok);
-    if (ok) timer.current = window.setTimeout(next, 1300);
+    if (ok) advanceAfter(1300);
   };
 
   const chooseItem = (item: Item) => {
@@ -419,7 +447,7 @@ export function Practice({ topic }: { topic: Topic }) {
               </>
             )}
             {phase === 'answered' && (mode !== 'sing' || correct !== null) && (
-              <button class="btn primary" onClick={next}>
+              <button class="btn primary" onClick={() => next()}>
                 Next ›
               </button>
             )}

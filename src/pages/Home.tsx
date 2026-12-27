@@ -1,3 +1,4 @@
+import { piano } from '../audio';
 import { TOPICS } from '../topics';
 
 const isStandalone =
@@ -22,7 +23,7 @@ export function Home() {
               <a class="btn" href={`#/learn/${t.id}`}>
                 Learn
               </a>
-              <a class="btn primary" href={`#/practice/${t.id}`}>
+              <a class="btn primary" href={`#/practice/${t.id}`} onClick={() => void piano.unlock()}>
                 Practice
               </a>
             </div>
