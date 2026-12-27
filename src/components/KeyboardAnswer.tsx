@@ -8,6 +8,8 @@ interface Props {
   q: Question;
   isChord: boolean;
   answered: boolean;
+  /** Sound notes as they are entered. */
+  sound: boolean;
   onSubmit: (ok: boolean) => void;
 }
 
@@ -27,11 +29,11 @@ export function AnswerKeyboard({ q }: { q: Question }) {
 }
 
 /** Answer by tapping keys. The given note is fixed; chords are checked by pitch class above the bass. */
-export function KeyboardAnswer({ q, isChord, answered, onSubmit }: Props) {
+export function KeyboardAnswer({ q, isChord, sound, answered, onSubmit }: Props) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
 
   const tap = (midi: number) => {
-    void piano.tap(midi);
+    if (sound || answered) void piano.tap(midi);
     if (answered || midi === q.reference) return;
     const s = new Set(selected);
     if (s.has(midi)) s.delete(midi);

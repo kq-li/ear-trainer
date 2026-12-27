@@ -8,6 +8,8 @@ interface Props {
   q: Question;
   isChord: boolean;
   answered: boolean;
+  /** Sound notes as they are entered. */
+  sound: boolean;
   onSubmit: (ok: boolean) => void;
 }
 
@@ -35,7 +37,7 @@ const nameKey = (step: number, acc: number) => `${((step % 7) + 7) % 7}:${acc}`;
  * Answer by writing notes on a grand staff. Unlike the keyboard, spelling counts:
  * a minor 6th above E is C, not B♯.
  */
-export function StaffAnswer({ q, isChord, answered, onSubmit }: Props) {
+export function StaffAnswer({ q, isChord, sound, answered, onSubmit }: Props) {
   const [written, setWritten] = useState<Written[]>([]);
   const [sel, setSel] = useState<number | null>(null);
 
@@ -45,12 +47,12 @@ export function StaffAnswer({ q, isChord, answered, onSubmit }: Props) {
     .map((m) => ({ step: staffStep(q.spelled.get(m)!, m), acc: q.spelled.get(m)!.acc }));
   const answerKeys = new Set(answer.map((a) => nameKey(a.step, a.acc)));
 
-  const sound = (w: Written) => void piano.tap(stepToMidi(w.step, w.acc));
+  const play = (w: Written) => void piano.tap(stepToMidi(w.step, w.acc));
 
   const update = (next: Written[], selected: number | null) => {
     setWritten(next);
     setSel(selected);
-    if (selected !== null) sound(next[selected]);
+    if (selected !== null && sound) play(next[selected]);
   };
 
   const tapStep = (step: number) => {

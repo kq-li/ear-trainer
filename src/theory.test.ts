@@ -70,6 +70,15 @@ describe('chordMidi', () => {
     expect(chordMidi(60, maj7, 1)).toEqual([64, 67, 71, 72]);
     expect(chordMidi(60, maj7, 3)).toEqual([71, 72, 76, 79]);
   });
+
+  it('opens a voicing by lifting the note above the bass an octave, keeping the bass', () => {
+    const maj = q(TRIADS, 'maj');
+    const maj7 = q(SEVENTHS, 'maj7');
+    expect(chordMidi(60, maj, 0, true)).toEqual([60, 67, 76]); // C G E
+    expect(chordMidi(60, maj, 1, true)).toEqual([64, 72, 79]); // E C G
+    expect(chordMidi(60, maj7, 0, true)).toEqual([60, 67, 71, 76]); // C G B E
+    expect(chordMidi(60, maj7, 2, true)).toEqual([67, 72, 76, 83]); // G C E B
+  });
 });
 
 describe('spelledWithOctave', () => {

@@ -226,7 +226,19 @@ p {
 
 .topic-card {
   display: flex;
+  align-items: center;
   gap: 14px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.topic-card:active {
+  border-color: var(--accent);
+}
+
+.topic-go {
+  font-size: 1.8rem;
+  color: var(--muted);
 }
 
 .topic-num {
@@ -240,8 +252,12 @@ p {
   flex: 1;
 }
 
+.topic-body h2 {
+  margin: 0 0 4px;
+}
+
 .topic-body p {
-  margin: 0 0 12px;
+  margin: 0;
 }
 
 .hint {
@@ -271,93 +287,6 @@ footer {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   font-weight: 600;
-}
-
-/* ---------- Learn ---------- */
-
-.intro p:first-child {
-  margin-top: 0;
-}
-
-.intro p:last-child {
-  margin-bottom: 0;
-}
-
-.root-picker {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  background: var(--bg);
-  padding: calc(env(safe-area-inset-top) + 8px) 0 8px;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-
-.root-picker .chips {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.root-picker .chip {
-  flex: none;
-}
-
-.item-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.example {
-  font-weight: 700;
-  color: var(--accent);
-  white-space: nowrap;
-}
-
-.formula {
-  margin: 4px 0 10px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.item-card .row {
-  margin-top: 10px;
-}
-
-.item-card > p:last-child,
-.songs {
-  margin-bottom: 0;
-}
-
-.songs {
-  padding-left: 0;
-  list-style: none;
-  font-size: 0.92rem;
-}
-
-.songs li {
-  margin: 3px 0;
-}
-
-.diatonic {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.chord-btn {
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 4px;
-}
-
-.numeral {
-  font-family: Georgia, serif;
-  font-size: 1.05rem;
 }
 
 /* ---------- Practice ---------- */
@@ -673,31 +602,4 @@ footer {
 
 .answers.inversions {
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-}
-
-.learn-staff {
-  margin: 4px 0 8px;
-  padding: 4px;
-}
-
-.learn-staff .staff {
-  max-width: 200px;
-}
-
-.inversion-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: 8px;
-  margin: 10px 0;
-}
-
-.inversion-cell {
-  display: grid;
-  gap: 4px;
-  justify-items: center;
-}
-
-.inversion-cell .staff-wrap {
-  width: 100%;
-  padding: 2px;
 }

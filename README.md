@@ -2,16 +2,17 @@
 
 An offline-capable PWA for ear training and jazz theory foundations: intervals, triads, and seventh chords.
 
-Each topic has a **Learn** page (explanations, playable examples in any key, song references for intervals) and a
-**Practice** page with four modes:
+Each topic has four practice modes:
 
 - **Identify**: hear it, name it. After answering, tap any option to hear it and compare.
-- **Transcribe**: hear it, then write the notes on the keyboard or on a grand staff (first note given).
+- **Transcribe**: hear it, then write the notes on the keyboard or on a grand staff (first note given). Sound while
+  writing can be turned off to make it a pure ear exercise.
 - **Sing**: hear a starting note, sing the target, then check and grade yourself.
 - **Spell**: theory drill. Build an interval or chord from its name, on the keyboard or the staff. On the staff,
   spelling counts (a minor 6th above E is C, not B♯).
 
-Chord topics can include inversions: Identify can ask about the quality, the inversion, or both.
+Chord topics can include inversions (Identify can ask about the quality, the inversion, or both) and open voicings
+(the note above the bass lifted an octave: C G E, C G B E). Correct answers move on after a second.
 
 ## Develop
 

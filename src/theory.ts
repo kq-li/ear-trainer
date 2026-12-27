@@ -151,10 +151,15 @@ export function chordSymbol(root: Note, quality: ChordQuality): string {
 }
 
 /** MIDI notes for a chord in close position, optionally inverted (0 = root position). */
-export function chordMidi(rootMidi: number, quality: ChordQuality, inversion = 0): number[] {
+/**
+ * Chord notes, low to high. Open voicing keeps the bass and lifts the next note up an octave,
+ * e.g. C E G → C G E (1 5 3), Cmaj7 → C G B E (1 5 7 3).
+ */
+export function chordMidi(rootMidi: number, quality: ChordQuality, inversion = 0, open = false): number[] {
   const notes = quality.tones.map((t) => rootMidi + t.semitones);
   for (let i = 0; i < inversion; i++) notes.push(notes.shift()! + 12);
-  return notes;
+  if (open) notes[1] += 12;
+  return notes.sort((a, b) => a - b);
 }
 
 export const INVERSION_NAMES = ['Root position', '1st inversion', '2nd inversion', '3rd inversion'];

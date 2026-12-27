@@ -14,21 +14,14 @@ export function Home() {
       </header>
 
       {Object.values(TOPICS).map((t, i) => (
-        <section class="card topic-card" key={t.id}>
+        <a class="card topic-card" key={t.id} href={`#/practice/${t.id}`} onClick={() => void piano.unlock()}>
           <div class="topic-num">{i + 1}</div>
           <div class="topic-body">
             <h2>{t.title}</h2>
             <p class="muted">{t.tagline}</p>
-            <div class="row">
-              <a class="btn" href={`#/learn/${t.id}`}>
-                Learn
-              </a>
-              <a class="btn primary" href={`#/practice/${t.id}`} onClick={() => void piano.unlock()}>
-                Practice
-              </a>
-            </div>
           </div>
-        </section>
+          <span class="topic-go">›</span>
+        </a>
       ))}
 
       {isIOS && !isStandalone && (

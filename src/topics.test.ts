@@ -4,10 +4,11 @@ import { TOPICS, defaultSettings, makeQuestion, type Settings } from './topics';
 
 const settings = (patch: Partial<Settings>, topic = TOPICS.sevenths): Settings => ({ ...defaultSettings(topic), ...patch });
 
-describe('makeQuestion with inversions', () => {
+describe('makeQuestion with inversions and voicings', () => {
   it('puts the given note in the bass, inside the register range', () => {
     for (let i = 0; i < 200; i++) {
-      const q = makeQuestion(TOPICS.sevenths, settings({ inversions: true, items: ['maj7', '7', 'm7', 'm7b5', 'dim7'] }));
+      const voicing = i % 2 ? 'open' : 'close';
+      const q = makeQuestion(TOPICS.sevenths, settings({ inversions: true, voicing, items: ['maj7', '7', 'm7', 'm7b5', 'dim7'] }));
       expect(q.reference).toBe(Math.min(...q.midis));
       expect(q.reference).toBeGreaterThanOrEqual(50);
       expect(q.reference).toBeLessThanOrEqual(60);

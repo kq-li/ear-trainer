@@ -19,6 +19,9 @@ import {
 
 type Phase = 'idle' | 'asking' | 'answered';
 
+/** Pause after a correct answer before the next question. */
+const AUTO_ADVANCE_MS = 1000;
+
 interface Option<T extends string> {
   id: T;
   label: string;
@@ -92,8 +95,8 @@ function promptText(topic: Topic, s: Settings, target: IdentifyTarget, q: Questi
       return q.inversion ? `Build ${chordName(q)} (${INVERSION_NAMES[q.inversion].toLowerCase()}).` : `Build ${chordName(q)} on ${ref}.`;
     case 'sing': {
       if (!topic.isChord) return `Sing a ${q.item.name.toLowerCase()} ${q.direction === 'desc' ? 'down' : 'up'}.`;
-      const tones = q.item.tones.map((t) => t.label);
-      const order = [...tones.slice(q.inversion), ...tones.slice(0, q.inversion)];
+      const label = (m: number) => q.item.tones.find((t) => t.semitones === (m - q.rootMidi + 120) % 12)!.label;
+      const order = q.midis.map(label);
       return `Sing ${chordName(q)} from the ${given}: ${order.join(' – ')}`;
     }
   }
@@ -132,6 +135,7 @@ export function Practice({ topic }: { topic: Topic }) {
   const mode = settings.mode;
   const writes = mode === 'transcribe' || mode === 'spell';
   const target: IdentifyTarget = topic.isChord && settings.inversions ? settings.identify : 'quality';
+  const inputSound = mode !== 'transcribe' || settings.inputSound;
   const inversionCount = topic.isChord ? topic.items[0].tones.length : 0;
 
   /** Save a settings change. A running session continues with a fresh question instead of going back to Start. */
@@ -179,16 +183,14 @@ export function Practice({ topic }: { topic: Topic }) {
 
   /**
    * Called by the keyboard and staff inputs. Plays the real answer to compare, except after a
-   * correct transcription (already heard). Correct answers move on by themselves.
+   * correct transcription (already heard). Correct answers move on after a second; in Spell the
+   * answer keeps sounding, since the next question starts silently.
    */
   const submitWritten = (ok: boolean) => {
     if (!q) return;
     finish(ok);
-    if (ok && mode === 'transcribe') return advanceAfter(1300);
-    const id = qidRef.current;
-    void piano.play(q.midis, q.style).then((secs) => {
-      if (ok && qidRef.current === id) advanceAfter(secs * 1000);
-    });
+    if (!(ok && mode === 'transcribe')) void piano.play(q.midis, q.style);
+    if (ok) advanceAfter(AUTO_ADVANCE_MS);
   };
 
   // ----- Identify -----
@@ -201,7 +203,7 @@ export function Practice({ topic }: { topic: Topic }) {
       return q.direction === 'desc' ? [q.reference, q.reference - semis] : [q.reference, q.reference + semis];
     }
     const quality = QUALITY_BY_ID.get(item.id)!;
-    return chordMidi(q.rootMidi, quality, Math.min(inversion, quality.tones.length - 1));
+    return chordMidi(q.rootMidi, quality, Math.min(inversion, quality.tones.length - 1), settings.voicing === 'open');
   };
 
   const evaluate = (item: string | null, inv: number | null) => {
@@ -211,7 +213,7 @@ export function Practice({ topic }: { topic: Topic }) {
     const invOk = target === 'quality' || inv === q.inversion || SYMMETRIC.has(q.item.id);
     const ok = (target === 'inversion' || item === q.item.id) && invOk;
     finish(ok);
-    if (ok) advanceAfter(1300);
+    if (ok) advanceAfter(AUTO_ADVANCE_MS);
   };
 
   const chooseItem = (item: Item) => {
@@ -243,9 +245,7 @@ export function Practice({ topic }: { topic: Topic }) {
         <span class="score" aria-label="Score">
           {score.total ? `${score.right} / ${score.total}` : ''}
         </span>
-        <a class="btn small" href={`#/learn/${topic.id}`}>
-          Learn
-        </a>
+        <span />
       </nav>
 
       <h1>{topic.title}</h1>
@@ -269,7 +269,9 @@ export function Practice({ topic }: { topic: Topic }) {
         {showSettings ? '▾' : '▸'} Settings{' '}
         <span class="muted small">
           ({pool.map((i) => i.short).join(', ')}
-          {settings.inversions && topic.isChord ? ' · inversions' : ''})
+          {settings.inversions && topic.isChord ? ' · inversions' : ''}
+          {settings.voicing === 'open' && topic.isChord ? ' · open' : ''}
+          {mode === 'transcribe' && !settings.inputSound ? ' · silent input' : ''})
         </span>
       </button>
       {showSettings && (
@@ -304,6 +306,32 @@ export function Practice({ topic }: { topic: Topic }) {
                 ]}
                 value={settings.inversions ? 'on' : 'off'}
                 onChange={(v) => update({ inversions: v === 'on' })}
+              />
+            </>
+          )}
+          {topic.isChord && (
+            <>
+              <label>Voicing</label>
+              <Segmented
+                options={[
+                  { id: 'close', label: 'Close' },
+                  { id: 'open', label: 'Open' },
+                ]}
+                value={settings.voicing}
+                onChange={(voicing) => update({ voicing })}
+              />
+            </>
+          )}
+          {mode === 'transcribe' && (
+            <>
+              <label>Sound while writing</label>
+              <Segmented
+                options={[
+                  { id: 'on', label: 'On' },
+                  { id: 'off', label: 'Off (by ear only)' },
+                ]}
+                value={settings.inputSound ? 'on' : 'off'}
+                onChange={(v) => update({ inputSound: v === 'on' })}
               />
             </>
           )}
@@ -407,9 +435,9 @@ export function Practice({ topic }: { topic: Topic }) {
 
           {writes &&
             (settings.input === 'staff' ? (
-              <StaffAnswer key={qid} q={q} isChord={topic.isChord} answered={phase === 'answered'} onSubmit={submitWritten} />
+              <StaffAnswer key={qid} q={q} isChord={topic.isChord} sound={inputSound} answered={phase === 'answered'} onSubmit={submitWritten} />
             ) : (
-              <KeyboardAnswer key={qid} q={q} isChord={topic.isChord} answered={phase === 'answered'} onSubmit={submitWritten} />
+              <KeyboardAnswer key={qid} q={q} isChord={topic.isChord} sound={inputSound} answered={phase === 'answered'} onSubmit={submitWritten} />
             ))}
 
           {!writes && phase === 'answered' && <AnswerKeyboard q={q} />}

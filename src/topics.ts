@@ -166,6 +166,7 @@ export type Direction = 'asc' | 'desc' | 'harm';
 export type Register = 'low' | 'mid' | 'high';
 export type ChordStyle = 'block' | 'arpeggio';
 export type Input = 'keyboard' | 'staff';
+export type Voicing = 'close' | 'open';
 /** What Identify asks about when inversions are on. */
 export type IdentifyTarget = 'quality' | 'inversion' | 'both';
 
@@ -178,6 +179,9 @@ export interface Settings {
   identify: IdentifyTarget;
   input: Input;
   register: Register;
+  voicing: Voicing;
+  /** Sound notes as you enter them in Transcribe. Off makes it a pure ear exercise. */
+  inputSound: boolean;
 }
 
 export const MODES: { id: Mode; label: string; hint: string }[] = [
@@ -204,6 +208,8 @@ export function defaultSettings(topic: Topic): Settings {
     identify: 'quality',
     input: 'keyboard',
     register: 'mid',
+    voicing: 'close',
+    inputSound: true,
   };
 }
 
@@ -233,7 +239,7 @@ const pick = <T>(xs: T[]): T => xs[Math.floor(Math.random() * xs.length)];
 export function spellVoicing(root: Note, rootMidi: number, quality: ChordQuality, midis: number[]): Map<number, Note> {
   return new Map(
     midis.map((m) => {
-      const tone = quality.tones.find((t) => t.semitones === (m - rootMidi) % 12)!;
+      const tone = quality.tones.find((t) => t.semitones === (((m - rootMidi) % 12) + 12) % 12)!;
       return [m, transpose(root, tone.number, tone.semitones)];
     }),
   );
@@ -286,7 +292,7 @@ export function makeQuestion(topic: Topic, s: Settings, previous?: Question): Qu
   // The register applies to the bass note, so inversions sit in the same range as root-position chords.
   const rootMidi = reference - quality.tones[inversion].semitones;
   const root = bestRoot(rootMidi, quality.tones);
-  const midis = chordMidi(rootMidi, quality, inversion);
+  const midis = chordMidi(rootMidi, quality, inversion, s.voicing === 'open');
   return {
     item,
     reference: midis[0],
